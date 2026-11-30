@@ -157,22 +157,25 @@ handler, and 5M dispatches with no poll.
 
 ## 9. Mission 1 to the landing
 
-`tools/wc1_mission1.keys` flies the first mission headless: the section 6
-script, autopilot (`A`), the Nav points, and back to the Tiger's Claw, where
-`C`, `1` requests landing clearance. The fights use the game's own
-`Origin -k` command line (Alt+Del destroys the locked target; the script
-presses `L`, then Alt+Del, every 3 s, and stops before the Claw, which it
-would otherwise destroy, ending the war). It also takes the wingman. Spirit's
-funeral plays after the debriefing ("Welcome back, Red. Looks like you
-survived your first trip out."), then the bar. Three more `SUPERTM.DRV`
-entries turned up on the way (`3B93:2CD1`, `2D41`, `74C6`, explosions) and
-are in `tools/wc1_seeds.txt`.
+`tools/wc1_mission1.keys` flies the first mission headless in about 11
+minutes of game time: the section 6 script, autopilot (`A`) through Nav 1-3,
+back to the Tiger's Claw (there by 630 s), then `C`, `2` (the Claw), `1`
+(request landing), `A`, and a touch of throttle. The landing plays at 659 s
+("You got away pretty clean, sir!") and the debriefing at 668 s ("Welcome
+back, Red. Looks like you survived your first trip out."; "That's high
+praise coming from Spirit."), then the bar.
 
-The script was timed with no sound card. With the AdLib (section 10) the
-briefing runs to the music and every later time drifts, and a
-`WINGCMDR.CFG` stops the game reading its command line, so `Origin -k` has to
-be in the file: replay it with a save folder whose `WINGCMDR.CFG` is just
-`Origin -k` (`tests/conformance.py` does).
+The fights use the game's own `Origin -k` (Alt+Del destroys the locked
+target): the script presses `L`, then Alt+Del, every 3 s until 560 s, and
+stops before the trip home, since with the Claw locked it would destroy that
+and end the war. Three more `SUPERTM.DRV` entries turned up on the way
+(`3B93:2CD1`, `2D41`, `74C6`, explosions) and are in `tools/wc1_seeds.txt`.
+
+The script is timed with no sound card and with `Origin -k` in a
+`WINGCMDR.CFG` (when the file exists the game reads its options from it,
+not from the command line): run it with a save folder whose `WINGCMDR.CFG`
+is just `Origin -k`, as `tests/conformance.py` does. With the AdLib the
+briefing runs to the music and every later time moves.
 
 ## 10. Sound: the AdLib
 

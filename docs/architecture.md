@@ -26,7 +26,7 @@ original/<game>/BS_*.EXE ──► tools/lift.py ──► work/<game>/gen/*.c �
 | Audio | OPL2 (ymfm), Sound Blaster DSP + 8237 DMA, PC speaker, mixing | [`src/audio.c`](../src/audio.c), [`src/opl.cpp`](../src/opl.cpp) |
 | x87 | The FPU behind Borland's emulator interrupts | [`src/x87.c`](../src/x87.c) |
 | Host | Win32 window, raw input, waveOut; or headless frames to ffmpeg | [`src/host.c`](../src/host.c) |
-| Harness | Scripted headless runs with pass/fail checks | [`tools/conformance.py`](../tools/conformance.py), [`tests/selftest.c`](../tests/selftest.c) |
+| Harness | Mission 1 flown headless against fixed milestones; the hardware models without game data | [`tests/conformance.py`](../tests/conformance.py), [`tests/selftest.c`](../tests/selftest.c) |
 
 ## How a guest function becomes a C function
 

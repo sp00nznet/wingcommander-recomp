@@ -30,10 +30,32 @@ The full list is at the top of [`src/main.c`](src/main.c).
 Blaster/AdLib) with no game data, so it runs anywhere, netlab included.
 Expected: `selftest: all passed`.
 
-## Checking a change against the game
+## The conformance harness
 
-There is no conformance harness yet ([ROADMAP.md](../ROADMAP.md)). Headless
-time is deterministic, so a `--keys` script replays exactly: Esc through the
+```
+py tests/conformance.py --exe build\Release\wingcommander.exe --data original\wc1
+```
+
+It flies mission 1 headless with `tools/wc1_mission1.keys` and checks 13
+milestones: frames at the intro, the main menu, the sign-in, the briefing,
+the launch, the cockpit, Nav 1, the comm to the Tiger's Claw, the landing and
+the debriefing (each a 16x10 grid of mean colors against
+`tests/conformance.json`, within 6 levels a channel), no dispatch misses, an
+exit on time, and the AdLib music in 20 s of the intro (RMS over 200). It
+prints `conformance: N/M` and exits 1 when N falls below the best recorded
+count, which is the regression gate. `--record` rewrites the references; look
+at the frames in `work/conformance/` first. Without the game it prints SKIP
+and exits 0: the corpus is your own copy of the CD's `WC1` folder, never in
+this repository. About 6 minutes of host time; run it on netlab, not the
+workstation.
+
+| Date | Build | Count |
+|---|---|---|
+| 2026-11-30 | this commit's lift, testbox2 | 13/13 |
+
+## Checking a change by hand
+
+Headless time is deterministic, so a `--keys` script replays exactly: Esc through the
 intro, the *Claw Marks* copy question (page 31; Maniac's age is 23),
 `CLICK@167;57` for "Start Vega Campaign", then the sign-in. A change is
 checked by running such a script with `--shot-at` and looking at the frames.
