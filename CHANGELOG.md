@@ -25,6 +25,11 @@ versions follow [SemVer](https://semver.org/).
   against 13 milestones (intro to debriefing frames, no misses, an exit on
   time, AdLib music); 13/13 on testbox2, fails on regression.
 
+- Wing Commander II boots: title, "Start New Game" and the intro cinematic,
+  headless with no misses. Its two run-time drivers (3DF9h, 40DBh) are
+  captured and lifted; `tools/wc2_seeds.txt`. The oversized translation unit
+  does not recur with pcrecomp main (largest file 213 MB in MSVC `/O2`).
+
 ### Changed
 - `tools/wc1_mission1.keys` retimed for the current runtime and run with
   `Origin -k` in a `WINGCMDR.CFG`: the Claw is reached by 630 s, the landing

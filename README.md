@@ -66,7 +66,7 @@ with keyboard control.
 | Bar, barracks, briefing, launch | ✅ hover labels and clicks; Halcyon's briefing plays through; the launch cut-scene |
 | The first mission | ✅ flown to the end headless: Nav 1-3, the Kilrathi, back to the Tiger's Claw, landing clearance, the landing and the debriefing (`tools/wc1_mission1.keys`, using the game's own `Origin -k` kill key for the fights). Flight runs at 10 frames a second, where the cockpit kps are true ([docs/lifting.md](docs/lifting.md), section 8) |
 | Sound and music | ✅ AdLib: the music driver (`STRAX.DRV`, a third run-time capture) plays through the OPL2 (ymfm); the game is given the AdLib `INSTALL` would have configured. RMS -24.5 dBFS over the first two minutes ([docs/lifting.md](docs/lifting.md), section 10) |
-| Wing Commander II (`wingcommander2`) | lifts (124 overlays, 2,076 functions); not built or run yet |
+| Wing Commander II (`wingcommander2`) | ✅ boots: the title, "Start New Game" and the intro cinematic (Thrakhath, Tolwyn's court-martial), headless, no misses; its two run-time drivers (at 3DF9h and 40DBh) captured and lifted, 17 entries in `tools/wc2_seeds.txt`. Not played past the intro; no sound configured yet ([docs/lifting.md](docs/lifting.md), section 11) |
 | Headless mode | `--headless` with `--seconds`, `--keys`, `--shot-at`; `--record out.mp4` pipes to ffmpeg |
 | Self-test (`selftest.exe`, no game data) | ✅ passes: the VGA, x87 and Sound Blaster/AdLib models |
 | Conformance harness against the game | ✅ **13/13** ([`tests/conformance.py`](tests/conformance.py): mission 1 milestones from the intro to the debriefing, no misses, AdLib music; [docs/testing.md](docs/testing.md)) |
@@ -93,6 +93,8 @@ Real output of the recompiled game:
 | The first mission, in the Hornet's cockpit | Kilrathi fighters breaking up at Nav 1 |
 | ![Landing](docs/screenshots/landing.png) | ![Debriefing](docs/screenshots/debriefing.png) |
 | Back on the Tiger's Claw | The debriefing |
+| ![WC2 menu](docs/screenshots/wc2-menu.png) | ![WC2 intro](docs/screenshots/wc2-intro.png) |
+| Wing Commander II: the title and "Start New Game" | Wing Commander II: Thrakhath in the intro |
 
 ## Documentation
 

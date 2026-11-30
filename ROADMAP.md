@@ -10,8 +10,9 @@
 
 ## Then
 - Hi-res ship sprites: the route is below.
-- Wing Commander II: `wingcommander2` lifts; build it (one TU took over 2.5 GB in cl and was stopped) and run its miss loop.
-  Its drivers are the same kind, so the capture should carry over.
+- Wing Commander II boots to its intro (docs/lifting.md, section 11): play
+  on (the sign-in, the first mission, its own flight pacing), give it its
+  AdLib (`wc2.cfg`), and teach Setup its capture rounds.
 - The Secret Missions (`SM1\`, `SM2\` on the CD) are data for WC1, and
   Special Operations (`SO1.EXE`, `SO2.EXE`) are separate WC2 executables.
 - Build and publish the recomp-launcher installer.

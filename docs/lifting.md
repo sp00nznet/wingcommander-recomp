@@ -208,3 +208,20 @@ Three things stood between that and music:
 Evidence (125 s headless, the section 6 script, `--wav`): RMS 1,951
 (-24.5 dBFS) overall, peak 19,904; 300-1,200 through the menus and briefing,
 4,800 in flight. Before: RMS 0.
+
+## 11. Wing Commander II boots
+
+`py tools/lift.py wc2` on pcrecomp main: 124 overlays, 2,240 functions with
+the drivers. The translation unit that once took `cl` over 2.5 GB did not
+come back: lifted with the current toolkit, the largest WC2 files compile
+with MSVC 2022 `/O2` in at most 213 MB (`image.c`; `recomp_009.c`, 1.9 MB of
+C, 86 MB, 8 s, measured on a test VM), and the whole game builds with
+clang-cl on the farm in 18 s. So the 150-functions-a-file chunking stays.
+
+The miss loop went as WC1's did: two image entries (`1022:08DD`,
+`10E1:0370`), then the drivers WC2 unpacks at run time, at 3DF9h (`TM`) and
+40DBh (`SUPERTM`), captured on the first run each and lifted on the next;
+`tools/wc2_seeds.txt` holds the 17 entries. Four rounds in, a 90 s headless
+run shows the title, "Start New Game" (click it at `MOVE@321;149` first) and
+the intro cinematic with no misses. Not yet: the sign-in and flight, sound
+(`wc2.cfg`, absent), and Setup's capture rounds for WC2.
