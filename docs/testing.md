@@ -13,8 +13,9 @@ build\Release\selftest.exe                                         # the hardwar
 | `--headless` | no window, no audio device; time is deterministic |
 | `--realtime` | headless, but on the wall clock |
 | `--record OUT.mp4` | video and audio through ffmpeg |
+| `--fps N` | space-flight frames per second (default 10, where the cockpit kps are true; 0 = unpaced) |
 | `--seconds N` | quit after N seconds of emulated time |
-| `--keys LIST` | scripted input, `ms:KEY[+holdms],...`; `CLICK@x;y` clicks and `MOVE@x;y` hovers at mouse coordinates (0-639, 0-199) |
+| `--keys LIST` | scripted input, `ms:KEY[+holdms],...`; `CLICK@x;y` clicks and `MOVE@x;y` hovers at mouse coordinates (0-639, 0-199); `@FILE` reads it from a file (`@tools/wc1_mission1.keys` flies mission 1 to the landing) |
 | `--shot FILE.bmp`, `--shot-at "ms:file.bmp,..."` | the last frame at exit, or frames at emulated times |
 | `--wav OUT.wav` | write the audio |
 | `--mute`, `--scale N`, `--fullscreen`, `--display sharp\|pixel\|crt` | sound off, window size, fullscreen (Alt+Enter toggles), display mode |

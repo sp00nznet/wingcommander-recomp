@@ -7,10 +7,12 @@
  *   --save DIR        CONFIG and saved games (default: saves/<game>)
  *   --headless        no window, no audio device; time is deterministic
  *   --realtime        headless, but run on the wall clock
+ *   --fps N           space-flight frames per second (default FLIGHT_FPS, machine.h; 0 = as fast as it goes)
  *   --record OUT.mp4  record video + audio through ffmpeg (implies nothing else;
  *                     combine with --headless for an unattended capture)
  *   --seconds N       quit after N seconds of emulated time
  *   --keys LIST       scripted input: "ms:KEY[+holdms],..." e.g. "4000:ENTER,6000:ESC"
+ *                     (@FILE reads the list from a file, e.g. @tools/wc1_mission1.keys)
  *   --mute            silence
  *   --scale N         window size, multiples of 320x240 (default 3)
  *   --fullscreen      start fullscreen (Alt+Enter toggles)
@@ -63,6 +65,7 @@ int main(int argc, char **argv)
     static char data[512], save[512], tail[256];
     const char *shot = NULL;
     int hires_set = 0;
+    int fps_set = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *v = (i + 1 < argc) ? argv[i + 1] : NULL;
@@ -79,6 +82,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--scale") && v) { g_opt.scale = atoi(v); i++; }
         else if (!strcmp(a, "--fullscreen")) g_opt.fullscreen = 1;
         else if (!strcmp(a, "--realtime")) g_opt.realtime = 1;
+        else if (!strcmp(a, "--fps") && v) { g_opt.fps = atof(v); fps_set = 1; i++; }
         else if (!strcmp(a, "--display") && v) { g_opt.display = v; i++; }
         else if (!strcmp(a, "--hires") && v) { g_opt.hires = atoi(v); hires_set = 1; i++; }
         else if (!strcmp(a, "--widescreen") && v) { g_opt.wide = v; i++; }
@@ -95,6 +99,7 @@ int main(int argc, char **argv)
     if (!g_opt.savedir) { snprintf(save, sizeof save, "saves/%s", g_game_id); g_opt.savedir = save; }
     g_opt.args = tail;
     if (!hires_set) g_opt.hires = -1;
+    if (!fps_set) g_opt.fps = FLIGHT_FPS;
     mkdirs(g_opt.savedir);
 
     if (cpu_alloc_mem(&g_cpu) != 0) return 1;

@@ -761,6 +761,23 @@ def find_renderer(entries, bodies, smc):
     return hooks, v
 
 
+def find_frame(entries, bodies):
+    """The space-flight loop's per-frame call: `call near T / cmp ax,0FFFFh /
+    jne / mov word [00AEh],5` (WC.EXE 03BE:20E3). Wing Commander moves every
+    ship a fixed step per frame and has no clock of its own in flight, so the
+    runtime paces T (wc_frame, src/machine.c). Returns T's linear address."""
+    for lin, body in bodies.items():
+        seq = [body[a] for a in sorted(body)]
+        for i in range(len(seq) - 3):
+            a, b, c, d = seq[i:i + 4]
+            if (a.raw[:1] == b'\xe8' and b.raw == b'\x3d\xff\xff' and c.raw[:1] == b'\x75'
+                    and d.raw == b'\xc7\x06\xae\x00\x05\x00'):
+                cs = entries[lin]
+                off = (a.offset - cs * 16 + a.length + int.from_bytes(a.raw[1:3], 'little')) & 0xFFFF
+                return cs * 16 + off
+    return None
+
+
 def load_misses(path, live=False):
     """seg:off lines, as image segments -- or as written (live) when asked."""
     out = set()
@@ -848,6 +865,10 @@ def main():
                 lifter.smc_imm.discard(at)
                 print(f'  smc: imm8 at {at:05X} overlaps a cs: write ({SMC_WRITERS.get(at, ("?",))[-1]}); kept constant')
     hooks, hv = find_renderer(entries, bodies, lifter.smc_imm)
+    frame = find_frame(entries, bodies)
+    if frame in entries:
+        hooks[frame] = 'frame'
+        print(f'  flight frame: fn_{frame:05X} paced')
     print(f'  {len(lifter.smc_imm)} self-modified code bytes')
     lift16.DIV0_FN = 'recomp_div0'
 
@@ -884,8 +905,10 @@ def main():
                         k = line.split('/*')[-1].strip(' */')
                         unhandled[k] = unhandled.get(k, 0) + 1
                 f.write(body + '\n\n')
-                # Renderer hooks wrap the original, which runs unchanged.
-                if hook == 'hit':
+                # Hooks wrap the original, which runs unchanged.
+                if hook == 'frame':
+                    f.write(f'void {names[lin]}(CPU *cpu) {{ wc_frame(cpu); {names[lin]}_body(cpu); }}\n\n')
+                elif hook == 'hit':
                     f.write(f'void {names[lin]}(CPU *cpu) {{ {names[lin]}_body(cpu); hires_hit(cpu); }}\n\n')
                 elif hook == 'wall':
                     f.write(f'void {names[lin]}(CPU *cpu) {{ int _t = g_draw_tag; g_draw_tag = DRAW_WALL; '

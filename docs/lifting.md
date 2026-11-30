@@ -126,3 +126,41 @@ at 200 kps, so either the heading or the game's frame time is off.
 "Start Vega Campaign" is chosen with a click (`--keys 14000:CLICK@167;57`);
 Enter picks the highlighted Secret Missions. After the click the menu waits
 for a key, and the first one only starts the fade.
+
+## 8. The speed: one fixed step per frame
+
+Flown untouched, the range to Nav 1 grew about 8,000 km a second at 200 kps.
+The timer was not the cause: the game programs the PIT to 60 Hz for its music
+(`TM.DRV`), and the model delivers that correctly. Space flight simply has no
+clock. Each pass of the flight loop (`03BE:20E3`: `call 1567h`, then the
+render) moves every ship one step, `speed / 10` km (5,120 units of 1/256 km
+at 200 kps, read off two memory dumps one frame apart). The start-up benchmark
+(`08C9:00C6`, a busy loop sampled by INT 8) only picks the detail level.
+So the game's kps are true at 10 frames a second, and the lifted code drew
+613 a second (counted with `WC_PROF`: every per-frame function was entered 613
+times, or a multiple).
+
+The fix is what a 386 did by being slow. The lifter finds the loop's
+per-frame call by its bytes (`find_frame`: `call / cmp ax,0FFFFh / jne /
+mov word [00AEh],5`) and wraps it with `wc_frame` (`src/machine.c`), which
+polls (timer, music, keys, window) until 1/`--fps` has passed since the last
+frame. The default is 10 (`FLIGHT_FPS`, `src/machine.h`); `--fps 0` turns the
+pacing off. At 10 fps the range at 299 kps falls 601-602 km every 2 s.
+
+Debug-build helpers that found it (`-DBSTONE_TRACE=ON`): `WC_PROF=from-to`
+(entries per lifted function in a window of emulated ms), `WC_BT=ms` (the host
+stack, i.e. the guest call chain, at that time) and `WC_FRAMEDUMP=n` (memory
+at flight frames n..n+2, into `work/wc1/`).
+
+## 9. Mission 1 to the landing
+
+`tools/wc1_mission1.keys` flies the first mission headless: the section 6
+script, autopilot (`A`), the Nav points, and back to the Tiger's Claw, where
+`C`, `1` requests landing clearance. The fights use the game's own
+`Origin -k` command line (Alt+Del destroys the locked target; the script
+presses `L`, then Alt+Del, every 3 s, and stops before the Claw, which it
+would otherwise destroy, ending the war). It also takes the wingman. Spirit's
+funeral plays after the debriefing ("Welcome back, Red. Looks like you
+survived your first trip out."), then the bar. Three more `SUPERTM.DRV`
+entries turned up on the way (`3B93:2CD1`, `2D41`, `74C6`, explosions) and
+are in `tools/wc1_seeds.txt`.

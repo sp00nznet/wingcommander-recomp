@@ -126,7 +126,7 @@ static void shots_due(uint64_t now)
 /* ---- scripted keys ----------------------------------------------------------- */
 
 typedef struct { uint64_t at; uint8_t sc; uint8_t up; int16_t x, y; } KeyEv;   /* sc 0: a click at x,y */
-static KeyEv kev[512];
+static KeyEv kev[4096];
 static int nkev, kev_i;
 
 static int key_by_name(const char *s)
@@ -146,7 +146,15 @@ static int key_by_name(const char *s)
 static void keys_parse(void)
 {
     const char *p = g_opt.keys;
-    while (p && *p && nkev < 500) {
+    static char file[65536];                    /* --keys @FILE: the list in a file */
+    if (p && *p == '@') {
+        FILE *f = fopen(p + 1, "rb");
+        size_t n = f ? fread(file, 1, sizeof file - 1, f) : 0;
+        if (f) fclose(f); else fprintf(stderr, "--keys: cannot read %s\n", p + 1);
+        while (n && (file[n - 1] == '\n' || file[n - 1] == '\r' || file[n - 1] == ' ')) n--;
+        file[n] = 0; p = file;
+    }
+    while (p && *p && nkev < 4090) {
         char name[32]; double ms; int hold = 120, n = 0;
         if (sscanf(p, "%lf:%31[^,]%n", &ms, name, &n) < 2) break;
         char *h = strchr(name, '+');            /* KEY+holdms */

@@ -38,7 +38,13 @@ typedef struct {
     const char *route;        /* --route: the test autopilot (host.c) */
     const char *wide;         /* widescreen aspect: "16:9", "21:9", "off"; NULL default */
     int realtime;             /* headless, but on the wall clock */
+    double fps;               /* space-flight frame rate (wc_frame), 0 = unpaced */
 } Options;
+
+/* Space flight moves every ship one fixed step per frame. FLIGHT_FPS is the
+ * rate at which the cockpit speed reads true: at N kps the range to a Nav
+ * point changes by N km a second (docs/lifting.md, section 8). */
+#define FLIGHT_FPS 10.0
 extern Options g_opt;
 
 uint64_t host_us(void);

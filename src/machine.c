@@ -30,6 +30,7 @@
 #endif
 #else
 #include <time.h>
+#include <unistd.h>
 #endif
 
 CPU g_cpu;
@@ -429,6 +430,9 @@ uint64_t emu_us(void)
 
 void machine_report(void)
 {
+#ifdef RECOMP_TRACE
+    { void prof_report(void); prof_report(); }
+#endif
     trace("[time] %llu polls, %.1f s emulated\n", (unsigned long long)polls, emu_us() / 1e6);
 }
 
@@ -440,6 +444,10 @@ void recomp_tick(CPU *cpu)
     busy = 1;
     polls++;
     virt_us += POLL_US;
+#ifdef BSTONE_DEBUG
+    { static int bt = -1; static unsigned bt_ms, bt_n; if (bt < 0) { const char *e = getenv("WC_BT"); bt = e && sscanf(e, "%u", &bt_ms) == 1; }
+      if (bt && virt_us >= (uint64_t)bt_ms * 1000 && bt_n < 6) { bt_n++; bt_ms += 37; fprintf(stderr, "[bt] %llu us\n", (unsigned long long)virt_us); host_backtrace(); } }
+#endif
 
     uint64_t target = (uint64_t)((double)emu_us() * (PIT_HZ / 1e6));
     if (target > next_t0 + (uint64_t)(PIT_HZ / 10)) {
@@ -468,6 +476,44 @@ void recomp_tick(CPU *cpu)
 
     host_frame();
     busy = 0;
+}
+
+/* Before each space-flight frame (the lifter wraps the flight loop's
+ * per-frame call, tools/lift.py find_frame). Wing Commander has no clock in
+ * flight: every ship moves one fixed step per frame, so on a fast machine
+ * the whole battle runs fast. Lifted, a frame took ~1.6 ms of emulated time
+ * (613 frames a second), and the range to Nav 1 grew 40 times faster than
+ * the cockpit's 200 kps. Here the frame waits until 1/fps has passed since
+ * the last one; the waiting is ordinary polling, so the timer, the music, the
+ * keyboard and the window keep running, and headless runs stay
+ * deterministic. */
+void wc_frame(CPU *cpu)
+{
+    static uint64_t last;
+    static unsigned long frames;
+    frames++;
+    { static long dump = -2; if (dump == -2) { const char *e = getenv("WC_FRAMEDUMP"); dump = e ? atol(e) : -1; }
+      if (dump >= 0 && frames >= (unsigned long)dump && frames < (unsigned long)dump + 3) {
+          char p[256]; snprintf(p, sizeof p, "work/%s/frame_%lu.bin", g_game_id, frames);
+          FILE *f = fopen(p, "wb"); if (f) { fwrite(cpu->mem, 1, 0x100000, f); fclose(f); }
+          trace("[frame] %lu at %.3f s\n", frames, emu_us() / 1e6);
+      } }
+    if (g_opt.fps <= 0 || g_tick_hold) return;
+    uint64_t period = (uint64_t)(1e6 / g_opt.fps);
+    uint64_t now = emu_us();
+    if (now - last > 4 * period) last = now - period;   /* first frame, or back from a menu */
+    uint64_t due = last + period;
+    while (emu_us() < due) {
+        recomp_tick(cpu);
+        if (!g_opt.headless || g_opt.realtime) {
+#ifdef _WIN32
+            Sleep(1);
+#else
+            usleep(1000);
+#endif
+        }
+    }
+    last = due;
 }
 
 void machine_init(void)
@@ -501,6 +547,15 @@ static unsigned ring_n;
 /* BSTONE_CALLS=from-to (ms of game time): each lifted function entered in
  * that window, once, in order of first entry -- diff two runs to find the
  * code a key press reaches */
+/* WC_PROF=from-to (ms): how often each lifted function is entered in that
+ * window, printed at exit -- the per-frame functions share one count */
+static struct { const char *fn; unsigned long n; } prof[8192];
+static unsigned prof_from, prof_to;
+void prof_report(void)
+{
+    for (int i = 0; i < 8192; i++)
+        if (prof[i].fn && prof[i].n >= 20) fprintf(stderr, "[prof] %8lu %s\n", prof[i].n, prof[i].fn);
+}
 void recomp_enter(const char *fn)
 {
     ring[ring_n++ & 63] = fn;
@@ -508,7 +563,16 @@ void recomp_enter(const char *fn)
     static unsigned from, to;
     static const char *seen[8192];
     static int nseen;
-    if (!init) { init = 1; const char *e = getenv("BSTONE_CALLS"); if (!e || sscanf(e, "%u-%u", &from, &to) != 2) to = 0; }
+    if (!init) { init = 1; const char *e = getenv("BSTONE_CALLS"); if (!e || sscanf(e, "%u-%u", &from, &to) != 2) to = 0;
+                 e = getenv("WC_PROF"); if (e && sscanf(e, "%u-%u", &prof_from, &prof_to) != 2) prof_to = 0; }
+    if (prof_to) {
+        uint64_t ms = emu_us() / 1000;
+        if (ms >= prof_from && ms < prof_to) {
+            unsigned h = (unsigned)(((uintptr_t)fn >> 3) * 2654435761u) & 8191;
+            while (prof[h].fn && prof[h].fn != fn) h = (h + 1) & 8191;
+            prof[h].fn = fn; prof[h].n++;
+        }
+    }
     if (!to) return;
     uint64_t ms = emu_us() / 1000;
     if (ms < from || ms >= to) return;
@@ -532,7 +596,7 @@ void host_backtrace(void)
     static int init;
     HANDLE p = GetCurrentProcess();
     if (!init) { init = 1; SymInitialize(p, NULL, TRUE); }
-    void *fr[16]; USHORT n = CaptureStackBackTrace(1, 16, fr, NULL);
+    void *fr[62]; USHORT n = CaptureStackBackTrace(1, 62, fr, NULL);
     char buf[sizeof(SYMBOL_INFO) + 128]; SYMBOL_INFO *si = (SYMBOL_INFO *)buf;
     si->SizeOfStruct = sizeof(SYMBOL_INFO); si->MaxNameLen = 127;
     fprintf(stderr, "   ");

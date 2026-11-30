@@ -50,7 +50,7 @@ manual. "Start Vega Campaign" is clicked with the mouse.
 
 ## Status
 
-**v0.1.0, early alpha: the first mission flies.** From the sign-in through the
+**v0.1.0, early alpha: the first mission flies to the landing.** From the sign-in through the
 bar, the barracks and the briefing to the Hornet's cockpit at Enyo, Nav 1,
 with keyboard control.
 
@@ -64,7 +64,7 @@ with keyboard control.
 | Title, intro, main menu | ✅ the concert-hall intro, the Earth flyby and the credits; the *Claw Marks* copy question (answer it); "Start Vega Campaign" |
 | Pilot sign-in (the simulator screen) | ✅ name and callsign typed in; the simulator high scores |
 | Bar, barracks, briefing, launch | ✅ hover labels and clicks; Halcyon's briefing plays through; the launch cut-scene |
-| The first mission | ✅ flies: throttle, stop and turning answer the keys, asteroids and the planet move past. Not yet flown to the end; untouched it hits an asteroid and the funeral plays |
+| The first mission | ✅ flown to the end headless: Nav 1-3, the Kilrathi, back to the Tiger's Claw, landing clearance, the landing and the debriefing (`tools/wc1_mission1.keys`, using the game's own `Origin -k` kill key for the fights). Flight runs at 10 frames a second, where the cockpit kps are true ([docs/lifting.md](docs/lifting.md), section 8) |
 | Sound and music | ❌ not yet (no sound card configured) |
 | Wing Commander II (`wingcommander2`) | lifts (124 overlays, 2,076 functions); not built or run yet |
 | Headless mode | `--headless` with `--seconds`, `--keys`, `--shot-at`; `--record out.mp4` pipes to ffmpeg |
@@ -89,8 +89,10 @@ Real output of the recompiled game:
 | A Kilrathi fighter in the intro | The credits |
 | ![Main menu](docs/screenshots/menu.png) | ![Sign-in](docs/screenshots/signin.png) |
 | The main menu | The new pilot sign-in, in the simulator |
-| ![Cockpit](docs/screenshots/cockpit.png) | |
-| The first mission, in the Hornet's cockpit | |
+| ![Cockpit](docs/screenshots/cockpit.png) | ![Nav 1](docs/screenshots/nav1-fight.png) |
+| The first mission, in the Hornet's cockpit | Kilrathi fighters breaking up at Nav 1 |
+| ![Landing](docs/screenshots/landing.png) | ![Debriefing](docs/screenshots/debriefing.png) |
+| Back on the Tiger's Claw | The debriefing |
 
 ## Documentation
 

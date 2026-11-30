@@ -5,6 +5,19 @@ versions follow [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+- Space flight ran about 40 times too fast (the range to Nav 1 grew 8,000 km a
+  second at 200 kps). The game moves every ship one fixed step per frame and
+  the lifted code drew 613 frames a second; the lifter now wraps the flight
+  loop's per-frame call and `wc_frame` paces it to 10 frames a second, where
+  the cockpit kps are true (`--fps N`, `--fps 0` unpaced). docs/lifting.md
+  section 8.
+
+### Added
+- Mission 1 flown to the landing and the debriefing, headless:
+  `tools/wc1_mission1.keys` (`--keys @FILE`). Three more `SUPERTM.DRV`
+  entries in `tools/wc1_seeds.txt`.
+
 ## [0.1.0] - 2026-11-20
 
 ### Added

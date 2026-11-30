@@ -47,6 +47,7 @@ typedef struct {
 extern const HiresVars g_hires;
 void hires_side(CPU *cpu);                      /* after DrawScaleds: the side passes */
 void hires_side_call(CPU *cpu, int which);      /* generated: 0 WallRefresh, 1 DrawScaleds */
+void wc_frame(CPU *cpu);                        /* generated: before each space-flight frame (machine.c) */
 
 /* ---- services ---- */
 void dos_int21(CPU *cpu);

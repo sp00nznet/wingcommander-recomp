@@ -1,9 +1,6 @@
 # Roadmap
 
 ## Next
-- The first mission: it flies; fly it to the end (Nav points, the
-  Kilrathi, landing) and check the speed (the range to Nav 1 grows about
-  30 times too fast) ([docs/lifting.md](docs/lifting.md), section 6).
 - Sound: the drivers are lifted, so the AdLib path should come for free once
   the game is told it has one (WINGCMDR.CFG / INSTALL.DAT).
 - A conformance harness (REPO_RULES section 9): scripted headless runs with a
