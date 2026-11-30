@@ -73,10 +73,18 @@ static int      pit_latched[3];
 static uint64_t next_t0;
 static int      t0_pending;
 
+/* The count a latch reads. Time moves only at polls, and not at all inside an
+ * interrupt handler, but a real counter runs on while the CPU reads it: the
+ * AdLib music driver (STRAX.DRV) waits out each OPL register write in its
+ * timer handler by reading the counter until N ticks have gone by, and with a
+ * frozen counter that wait never ends. So each read moves the counter on two
+ * ticks (1.7 us, about what an `in` took on a 386), and reads never go back. */
+static uint64_t pit_seen;
 static uint16_t pit_count(int ch)
 {
     uint64_t period = pit_div[ch];
-    return (uint16_t)(period - (emu_now % period));
+    pit_seen = emu_now > pit_seen ? emu_now : pit_seen + 2;
+    return (uint16_t)(period - (pit_seen % period));
 }
 
 /* ---- keyboard controller ---------------------------------------------------- */
@@ -254,8 +262,15 @@ static void stub_iret(CPU *cpu, uint16_t off)
     cpu->flags = pop16(cpu);
 }
 
+#ifdef BSTONE_DEBUG
+unsigned long g_dispatch_spin;   /* dispatches since the last poll: a loop with no back-edge */
+#define DISPATCH_SPIN() do { if (++g_dispatch_spin == 5000000) { fprintf(stderr, "[spin] 5M dispatches, no poll\n"); { void host_backtrace(void); host_backtrace(); } } } while (0)
+#else
+#define DISPATCH_SPIN() ((void)0)
+#endif
 void recomp_dispatch(CPU *cpu, uint16_t seg, uint16_t off)
 {
+    DISPATCH_SPIN();
     if (seg == bios_stub_seg()) { stub_iret(cpu, off); return; }
     /* A routine that pops its own return address and jumps to it (Borland's
      * _setargv, which builds argv on the stack under itself) jumps to the
@@ -274,6 +289,7 @@ void dispatch_near(CPU *cpu, uint16_t cs, uint16_t off)
 
 void dispatch_far(CPU *cpu, uint16_t seg, uint16_t off)
 {
+    DISPATCH_SPIN();
     if (seg == bios_stub_seg()) { stub_iret(cpu, off); return; }
     void (*fn)(CPU *) = lookup(seg, off);
     if (fn) { fn(cpu); return; }
@@ -379,6 +395,19 @@ void recomp_tick(CPU *cpu)
 {
     static int busy;
     g_recomp_tick_budget = 2000;
+#ifdef BSTONE_DEBUG
+    { extern unsigned long g_dispatch_spin; g_dispatch_spin = 0; }
+    if (getenv("WC_PULSE")) {            /* every 5 s of host time: how far, and where */
+        static uint64_t next; uint64_t h = host_us();
+        if (h >= next) { next = h + 5000000; fprintf(stderr, "[pulse] %.3f s emulated, pit div %u\n", virt_us / 1e6, pit_div[0]); host_backtrace(); fflush(stderr); }
+    }
+#endif
+#ifdef BSTONE_DEBUG
+    if (busy) {          /* a loop inside an interrupt handler: time stands still there */
+        static unsigned long spins;
+        if (++spins == 2000000) { fprintf(stderr, "[spin] 2M back-edge polls inside an IRQ\n"); host_backtrace(); }
+    }
+#endif
     if (busy) return;
     busy = 1;
     polls++;

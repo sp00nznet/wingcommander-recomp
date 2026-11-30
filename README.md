@@ -65,7 +65,7 @@ with keyboard control.
 | Pilot sign-in (the simulator screen) | ✅ name and callsign typed in; the simulator high scores |
 | Bar, barracks, briefing, launch | ✅ hover labels and clicks; Halcyon's briefing plays through; the launch cut-scene |
 | The first mission | ✅ flown to the end headless: Nav 1-3, the Kilrathi, back to the Tiger's Claw, landing clearance, the landing and the debriefing (`tools/wc1_mission1.keys`, using the game's own `Origin -k` kill key for the fights). Flight runs at 10 frames a second, where the cockpit kps are true ([docs/lifting.md](docs/lifting.md), section 8) |
-| Sound and music | ❌ not yet (no sound card configured) |
+| Sound and music | ✅ AdLib: the music driver (`STRAX.DRV`, a third run-time capture) plays through the OPL2 (ymfm); the game is given the AdLib `INSTALL` would have configured. RMS -24.5 dBFS over the first two minutes ([docs/lifting.md](docs/lifting.md), section 10) |
 | Wing Commander II (`wingcommander2`) | lifts (124 overlays, 2,076 functions); not built or run yet |
 | Headless mode | `--headless` with `--seconds`, `--keys`, `--shot-at`; `--record out.mp4` pipes to ffmpeg |
 | Self-test (`selftest.exe`, no game data) | ✅ passes: the VGA, x87 and Sound Blaster/AdLib models |

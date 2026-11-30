@@ -17,6 +17,18 @@ versions follow [SemVer](https://semver.org/).
 - Mission 1 flown to the landing and the debriefing, headless:
   `tools/wc1_mission1.keys` (`--keys @FILE`). Three more `SUPERTM.DRV`
   entries in `tools/wc1_seeds.txt`.
+- Sound: the AdLib. Without a `WINGCMDR.CFG` the game is served `A904` (what
+  `INSTALL` writes for an AdLib at 388h) plus the command line; it then
+  unpacks the music driver `STRAX.DRV` at 4320h, captured and lifted like the
+  other two (`Setup.cmd` waits for all three). docs/lifting.md section 10.
+
+### Fixed
+- The PIT counter stood still between polls and inside interrupt handlers;
+  the music driver's timer handler waits out each OPL write by reading it and
+  hung. Each read now moves it on two ticks.
+- Borland's scanf (`call $+3` ... `pop cx / add cx,3 / jmp cx`) jumped to
+  `0110:0002` when the game read its config file; the lifter now lifts the
+  idiom (`push_next_ip`, `skip_return`).
 
 ### Removed
 - What the fork carried and Wing Commander never used: Blake Stone's hi-res

@@ -150,7 +150,10 @@ pacing off. At 10 fps the range at 299 kps falls 601-602 km every 2 s.
 Debug-build helpers that found it (`-DBSTONE_TRACE=ON`): `WC_PROF=from-to`
 (entries per lifted function in a window of emulated ms), `WC_BT=ms` (the host
 stack, i.e. the guest call chain, at that time) and `WC_FRAMEDUMP=n` (memory
-at flight frames n..n+2, into `work/wc1/`).
+at flight frames n..n+2, into `work/wc1/`). Section 10 added `WC_PULSE=1` (every 5 s
+of host time, the emulated time and the guest call chain) and two
+watchdogs that print a backtrace once: a loop polling inside an interrupt
+handler, and 5M dispatches with no poll.
 
 ## 9. Mission 1 to the landing
 
@@ -164,3 +167,41 @@ funeral plays after the debriefing ("Welcome back, Red. Looks like you
 survived your first trip out."), then the bar. Three more `SUPERTM.DRV`
 entries turned up on the way (`3B93:2CD1`, `2D41`, `74C6`, explosions) and
 are in `tools/wc1_seeds.txt`.
+
+The script was timed with no sound card. With the AdLib (section 10) the
+briefing runs to the music and every later time drifts, and a
+`WINGCMDR.CFG` stops the game reading its command line, so `Origin -k` has to
+be in the file: replay it with a save folder whose `WINGCMDR.CFG` is just
+`Origin -k` (`tests/conformance.py` does).
+
+## 10. Sound: the AdLib
+
+The game learns its sound card from `WINGCMDR.CFG`, which `INSTALL` writes:
+command-line words, `A904` for an AdLib at 388h (the port in decimal; `R`
+Roland, `P` the speaker). With the file the real command line is not read at
+all; without it, the game has no sound. When neither the save nor the data
+folder has one, `src/dos.c` now serves `A904` followed by the command line
+after `--`. A `WINGCMDR.CFG` of your own still wins (an empty one: silence).
+
+Three things stood between that and music:
+
+- **Borland's scanf.** Reading the file goes through `_scanner`, which calls
+  its skip-whitespace helper with `call $+3 / jmp helper` and comes back with
+  `pop cx / add cx,3 / jmp cx`. Lifted, the call pushed the dummy return
+  address and the jump went to `0110:0002`. `tools/lift.py` now lifts
+  `call $+3` as a push of the real IP and turns that `jmp cx` into a switch
+  over the IPs after each such pair (`push_next_ip`, `skip_return`). One more
+  RTL entry, `0110:2B55`, is in the seeds.
+- **A third run-time driver.** With an AdLib the game unpacks `STRAX.DRV`
+  (the music driver, with `WINGLDR.TIM`) at 4320h. It is captured like the
+  other two, and its entries, including its INT 8 handler `4320:0D49`, are in
+  `tools/wc1_seeds.txt`; `Setup.cmd` waits for all three.
+- **A counter that never moved.** The driver's timer handler waits out each
+  OPL register write by reading PIT counter 0 until N ticks have passed. Time
+  in the model moves only at polls, and not inside a handler, so the first
+  write hung the game. A counter read now moves the counter on two ticks
+  (1.7 us) and never goes back (`pit_count`, `src/machine.c`).
+
+Evidence (125 s headless, the section 6 script, `--wav`): RMS 1,951
+(-24.5 dBFS) overall, peak 19,904; 300-1,200 through the menus and briefing,
+4,800 in flight. Before: RMS 0.

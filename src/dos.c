@@ -481,6 +481,17 @@ void dos_int21(CPU *c)
             c->ax = EMM_HANDLE; CF_CLR(c); break;
         }
         FILE *f = open_game(name, c->al & 3, 0);
+        /* WINGCMDR.CFG is INSTALL's answer, read as command-line words, and
+         * when it exists the real command line is not read at all. No file
+         * meant no sound. Without one in the save or data folder, the game
+         * reads what INSTALL writes for an AdLib at 388h ("A" and the port in
+         * decimal), so the lifted music and FM drivers play through the OPL2,
+         * followed by the command line after `--`. A WINGCMDR.CFG of your own
+         * wins (an empty one: no sound). */
+        if (!f && !_stricmp(base_name(name), "WINGCMDR.CFG") && (f = tmpfile()) != NULL) {
+            fprintf(f, "A904 %s\r\n", g_opt.args ? g_opt.args : "");
+            rewind(f);
+        }
         int h = f ? new_handle(f) : -1;
         trace("[dos] open %s mode %d -> %d\n", name, c->al & 3, h);
         {   /* BSTONE_BT_OPEN=<substring>: who opens this file (debug builds) */

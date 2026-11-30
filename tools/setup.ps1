@@ -159,11 +159,12 @@ Run "self-test (the hardware models, no game data)" { & build\Release\selftest.e
 # The .DRV drivers exist only once the game has unpacked them: a headless run
 # captures them into work\wc1\blobs, then they are lifted and built in. The
 # first run sees only TM.DRV (36B4); with it lifted, the next run reaches
-# SUPERTM.DRV (3B93). A run that misses can also capture junk segments, and
-# lifting those breaks the link, so only the two drivers are kept. The run's
+# SUPERTM.DRV (3B93), then STRAX.DRV (4320, the AdLib music driver, loaded
+# because WINGCMDR.CFG says AdLib). A run that misses can also capture junk segments, and
+# lifting those breaks the link, so only the drivers are kept. The run's
 # exit code means nothing here (an uncaptured driver ends it); the blobs do.
-$Drivers = @('36B4', '3B93')
-for ($round = 1; $round -le 3; $round++) {
+$Drivers = @('36B4', '3B93', '4320')
+for ($round = 1; $round -le 4; $round++) {
     $missing = @($Drivers | Where-Object { -not (Test-Path "work\wc1\blobs\$_.bin") })
     if ($missing.Count -eq 0) { break }
     Say "  capturing the drivers (headless run $round)"

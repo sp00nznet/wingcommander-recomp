@@ -179,6 +179,41 @@ def jump_table(img, fn, ins):
             for k in range(bound)]
 
 
+def skip_return(img, fn, ins):
+    """Borland's scanf (`_scanner`) calls its skip-whitespace helper with
+    `call $+3 / jmp helper`, and the helper returns with `pop cx / add cx,3 /
+    jmp cx`, past that jmp, or pops the address and leaves. Lifted, the call
+    pushed the dummy return address and `jmp cx` went to cs:0002. The call
+    becomes a push of its real next IP (push_next_ip), and this jump a switch
+    over the IP after each such pair near it. Reached only when the game reads
+    WINGCMDR.CFG."""
+    o = ins.op1
+    if not (o and o.type == OpType.REG16 and repr(o) == 'cx'):
+        return None
+    prev = [fn[a] for a in sorted(fn) if a < ins.address][-2:]
+    if len(prev) < 2 or prev[0].raw != b'\x59' or prev[1].raw != b'\x83\xc1\x03':
+        return None
+    base = ins.offset - ins.address               # cs * 16
+    lo = max(0, ins.address - 0x1000)
+    arms = [a + 6 for a in range(lo, min(0xFFFA, ins.address + 0x1000))
+            if img[base + a:base + a + 4] == b'\xe8\x00\x00\xe9']
+    return arms or None
+
+
+def push_next_ip(insts):
+    """`call $+3` pushes the next IP and goes on there: lift it as a push of
+    that IP, not a call with the dummy return address (skip_return)."""
+    out = []
+    for ins in insts:
+        if ins.mnemonic == 'call' and ins.raw == b'\xe8\x00\x00':
+            p = decode16.Instruction()
+            p.mnemonic, p.address, p.offset, p.length, p.raw = 'push', ins.address, ins.offset, 3, ins.raw
+            p.op1 = decode16.Operand(type=OpType.IMM16, disp=(ins.address + 3) & 0xFFFF, size=2)
+            ins = p
+        out.append(ins)
+    return out
+
+
 def discover(im, extra):
     """{linear entry: cs}, {linear entry: {ip: Instruction}}, {entry: {jmp ip: arms}}"""
     entries = {}
@@ -263,7 +298,7 @@ def discover(im, extra):
                 elif o.type == OpType.FAR:
                     add(o.far_seg, o.disp)
                 else:
-                    arms = jump_table(im.code(cs), fn, ins)
+                    arms = jump_table(im.code(cs), fn, ins) or skip_return(im.code(cs), fn, ins)
                     if cs in im.blobs:              # a found bound may be some other cmp's
                         add_blob_table(cs, ins)
                     if arms:
@@ -618,7 +653,7 @@ def main():
             for lin in chunk:
                 cs = entries[lin]
                 insts = [bodies[lin][a] for a in sorted(bodies[lin])]
-                insts = _seal_fallthrough(insts)
+                insts = _seal_fallthrough(push_next_ip(insts))
                 lift16._CODE_SEG = f'{cs:04X}'
                 lifter.jump_tables = {ip: [cs * 16 + a for a in arms]
                                       for ip, arms in tables[lin].items()}
