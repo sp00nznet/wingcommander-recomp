@@ -16,30 +16,18 @@
 #include <mmsystem.h>
 #endif
 
-#define FRAME_MAX (3840 * 1200)                 /* 640x200 (21:9 and wider) at --hires 6 */
+#define FRAME_MAX (1280 * 960)
 static uint32_t frame[FRAME_MAX];
 static uint32_t big[FRAME_MAX];
 static int fw = 320, fh = 200;
 static int scan_rows = 200;                     /* the CRT's rows behind the frame */
-static int hires_on;
-int hires_compose(uint32_t *out, int S, int *w, int *h);
-void hires_set_wide(double aspect);
-int hires_wide_cols(void);
-static double wide_aspect, frame_aspect = 4.0 / 3;   /* the chosen widescreen; this frame's shape */
-static int wide_on;
+static const double frame_aspect = 4.0 / 3;
 
-/* What is on screen now: the hi-res renderer's frame when it is on and the
- * game is in its 3D mode, the plain VGA picture otherwise. */
+/* What is on screen now: the VGA picture. */
 static void compose(void)
 {
-    if (hires_on && g_opt.hires > 0 && hires_compose(frame, g_opt.hires, &fw, &fh)) {
-        scan_rows = 200;
-        frame_aspect = 4.0 / 3 * fw / (320.0 * g_opt.hires);   /* 320 columns show at 4:3 */
-        return;
-    }
     vga_compose(frame, &fw, &fh);
     scan_rows = fh;
-    frame_aspect = 4.0 / 3;
 }
 
 /* ---- recording ------------------------------------------------------------ */
@@ -64,7 +52,6 @@ static int rec_w = 640, rec_h = 400;
 
 static void rec_open(void)
 {
-    if (g_opt.hires > 0) { rec_w = (320 + 2 * hires_wide_cols()) * g_opt.hires; rec_h = 200 * g_opt.hires; }
     snprintf(rec_vpath, sizeof rec_vpath, "%s.video.mp4", g_opt.record);
     snprintf(rec_apath, sizeof rec_apath, "%s.audio.wav", g_opt.record);
     char cmd[1200];
@@ -195,114 +182,6 @@ static void keys_due(void)
     }
 }
 
-#ifndef M_PI
-#define M_PI 3.14159265358979323846
-#endif
-
-/* ---- autopilot (--route) ------------------------------------------------------
- *
- * Key timings are fine for menus but drift on a walk across a map, so a test
- * run can steer instead: from a start time it walks the player to waypoints,
- * reading where the player is each frame and pressing the keys a player would.
- * Headless time is deterministic, so a route lands the same way every run.
- *
- *   --route "47000;go 37.5,48;fire 3000;go 37.5,42.5;face 180;use;wait 1000"
- *
- *   go X,Y    turn toward the point (tiles) and walk until within a quarter tile
- *   face A    turn to angle A (degrees: 0 east, 90 north)
- *   use       press SPACE          fire MS   hold CTRL for MS
- *   key K     press key K          wait MS   do nothing for MS
- *
- * Each finished step is logged as "[route] ..."; a step that makes no progress
- * for 4 s is logged as stuck and skipped. */
-int hires_player(double *x, double *y, int *angle);
-
-typedef struct { char op; double a, b; int k; } RouteStep;
-static RouteStep route[128];
-static int nroute, route_i;
-static uint64_t route_at, step_at;
-static double step_best;
-static uint64_t step_best_at;
-static uint8_t route_down[0x200];
-
-static void route_key(int sc, int down)
-{
-    if (route_down[sc & 0x1FF] == down) return;
-    route_down[sc & 0x1FF] = (uint8_t)down;
-    if (ext_of(sc)) kbd_scancode(0xE0);
-    kbd_scancode((uint8_t)(sc | (down ? 0 : 0x80)));
-}
-
-static void route_release(void)
-{
-    for (int sc = 0; sc < 0x200; sc++) if (route_down[sc]) route_key(sc, 0);
-}
-
-static void route_parse(void)
-{
-    const char *p = g_opt.route;
-    if (!p) return;
-    route_at = (uint64_t)(atof(p) * PIT_HZ / 1000.0);
-    while ((p = strchr(p, ';')) != NULL && nroute < 128) {
-        p++;
-        char op[16] = {0}, arg[32] = {0};
-        RouteStep s = {0};
-        sscanf(p, "%15[^ ;] %31[^;]", op, arg);
-        if (!strcmp(op, "go"))        { s.op = 'g'; sscanf(arg, "%lf,%lf", &s.a, &s.b); }
-        else if (!strcmp(op, "face")) { s.op = 'f'; s.a = atof(arg); }
-        else if (!strcmp(op, "use"))  { s.op = 'k'; s.k = key_by_name("SPACE"); s.a = 150; }
-        else if (!strcmp(op, "fire")) { s.op = 'k'; s.k = key_by_name("CTRL"); s.a = atof(arg); }
-        else if (!strcmp(op, "key"))  { s.op = 'k'; s.k = key_by_name(arg); s.a = 150; }
-        else if (!strcmp(op, "wait")) { s.op = 'w'; s.a = atof(arg); }
-        else { fprintf(stderr, "[route] unknown step '%s'\n", op); continue; }
-        route[nroute++] = s;
-    }
-}
-
-static void route_next(const char *how, double x, double y, int ang)
-{
-    route_release();
-    fprintf(stderr, "[route] step %d %s at %.2f,%.2f angle %d, t=%llu\n", route_i + 1, how, x, y, ang,
-            (unsigned long long)(pit_now() * 1000 / PIT_HZ));
-    route_i++;
-    step_at = pit_now();
-    step_best = 1e9;
-    step_best_at = step_at;
-    if (route_i == nroute) fprintf(stderr, "[route] done\n");
-}
-
-static void route_due(void)
-{
-    uint64_t now = pit_now();
-    if (route_i >= nroute || now < route_at) return;
-    double x, y; int ang;
-    if (!hires_player(&x, &y, &ang)) return;
-    if (!step_at) { step_at = now; step_best = 1e9; step_best_at = now; }
-    const RouteStep *s = &route[route_i];
-    double ms = (double)(now - step_at) * 1000 / PIT_HZ;
-    int left = key_by_name("LEFT"), right = key_by_name("RIGHT"), up = key_by_name("UP");
-    if (s->op == 'w') { if (ms >= s->a) route_next("waited", x, y, ang); return; }
-    if (s->op == 'k') {
-        route_key(s->k, ms < s->a);
-        if (ms >= s->a + 100) route_next("pressed", x, y, ang);   /* and let go */
-        return;
-    }
-    /* turning toward a heading: y grows southward, angles counterclockwise */
-    double want = s->op == 'f' ? s->a : atan2(y - s->b, s->a - x) * 180 / M_PI;
-    double err = fmod(want - ang + 540.0, 360.0) - 180.0;
-    double dist = s->op == 'g' ? hypot(s->a - x, s->b - y) : fabs(err);
-    double thr = s->op == 'f' ? 2 : 4;                 /* walking tolerates a little wander */
-    if (s->op == 'g' ? dist < 0.25 : fabs(err) <= thr) { route_next(s->op == 'g' ? "reached" : "faced", x, y, ang); return; }
-    if (dist < step_best - 0.05) { step_best = dist; step_best_at = now; }
-    double stalled = (double)(now - step_best_at) * 1000 / PIT_HZ;
-    if (stalled > 4000) { route_next("STUCK", x, y, ang); return; }
-    /* a walk that stalls is usually at a closed door: try it, as a player would */
-    route_key(key_by_name("SPACE"), s->op == 'g' && stalled > 800 && stalled < 950);
-    route_key(left, err > thr);
-    route_key(right, err < -thr);
-    route_key(up, s->op == 'g' && fabs(err) < 30);
-}
-
 /* ---- window ---------------------------------------------------------------- */
 
 static int quit_req;
@@ -319,15 +198,6 @@ static void screenshot_key(void)
         if (!f) { host_snapshot(p); return; }
         fclose(f);
     }
-}
-
-/* F10: widescreen -> original -> hi-res 4:3 -> */
-static void cycle_view(void)
-{
-    if (hires_on && wide_on) { hires_on = 0; wide_on = 0; }
-    else if (!hires_on) hires_on = 1;
-    else wide_on = 1;
-    hires_set_wide(wide_on ? wide_aspect : 0);
 }
 
 /* Display modes (F11 cycles, --display picks):
@@ -370,7 +240,7 @@ static void fit(int cw, int ch, int *x, int *y, int *w, int *h)
         int k = cw / fw < ch / fh ? cw / fw : ch / fh;
         if (k < 1) k = 1;
         *w = fw * k; *h = fh * k;
-    } else {                                          /* sharp, crt: 4:3, or the widescreen's shape */
+    } else {                                          /* sharp, crt: 4:3 */
         *w = cw; *h = (int)(cw / frame_aspect);
         if (*h > ch) { *h = ch; *w = (int)(ch * frame_aspect); }
     }
@@ -457,10 +327,6 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (wp == VK_RETURN && (lp & (1 << 29))) { if (!up) toggle_fullscreen(); return 0; }
         if (wp == VK_F4 && (lp & (1 << 29))) { quit_req = 1; return 0; }
         if (wp == VK_F12) { if (!up) screenshot_key(); return 0; }
-        if (wp == VK_F10) {                           /* widescreen -> original -> hi-res 4:3 -> */
-            if (!up) { cycle_view(); InvalidateRect(h, NULL, TRUE); }
-            return 0;
-        }
         if (wp == VK_F11) { if (!up) { display_mode = (display_mode + 1) % 3; InvalidateRect(h, NULL, FALSE); } return 0; }
         if (!up && (lp & (1 << 30))) return 0;      /* the game does its own repeat */
         int sc = (lp >> 16) & 0xFF;
@@ -632,7 +498,6 @@ static void sdl_events(void)
             }
             if (k == SDL_SCANCODE_F4 && alt) { quit_req = 1; break; }
             if (k == SDL_SCANCODE_F12) { if (!up) screenshot_key(); break; }
-            if (k == SDL_SCANCODE_F10) { if (!up) cycle_view(); break; }
             if (k == SDL_SCANCODE_F11) { if (!up) display_mode = (display_mode + 1) % 3; break; }
             if (e.key.repeat) break;                     /* the game does its own repeat */
             int sc = pc_scancode(k);
@@ -719,7 +584,7 @@ static void sdl_open(void)
         fatal("SDL: %s", SDL_GetError());
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");    /* nearest neighbour */
     int s = g_opt.scale ? g_opt.scale : 3;
-    int w = wide_on && hires_on ? (int)(240 * s * wide_aspect) : 320 * s;
+    int w = 320 * s;
     win = SDL_CreateWindow("Wing Commander",
                            SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, w, 240 * s,
                            SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI |
@@ -753,18 +618,7 @@ void host_audio(const int16_t *s, int frames)
 
 void host_init(void)
 {
-    if (g_opt.hires < 0) g_opt.hires = g_opt.headless ? 0 : 4;   /* on in a window */
-    hires_on = g_opt.hires > 0;
-    /* widescreen: on in a window unless --widescreen off; "W:H" or a ratio */
-    const char *ws = g_opt.wide ? g_opt.wide : g_opt.headless ? "off" : "16:9";
-    double aw = 0, ah = 1;
-    if (sscanf(ws, "%lf:%lf", &aw, &ah) >= 1 && ah > 0) wide_aspect = aw / ah;
-    if (wide_aspect <= 4.0 / 3) wide_aspect = 0;
-    wide_on = wide_aspect > 0;
-    if (!wide_aspect) wide_aspect = 16.0 / 9;           /* what F10 turns on */
-    hires_set_wide(wide_on ? wide_aspect : 0);
     keys_parse();
-    route_parse();
     if (g_opt.record) rec_open();
     if (g_opt.wav && (wav_out = fopen(g_opt.wav, "wb")) != NULL) wav_header(wav_out, 0);
     if (g_opt.headless) return;
@@ -777,7 +631,7 @@ void host_init(void)
     wc.hIcon = LoadIcon(GetModuleHandle(NULL), MAKEINTRESOURCE(1));
     RegisterClassA(&wc);
     int s = g_opt.scale ? g_opt.scale : 3;
-    RECT r = { 0, 0, wide_on && hires_on ? (int)(240 * s * wide_aspect) : 320 * s, 240 * s };
+    RECT r = { 0, 0, 320 * s, 240 * s };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
     wnd = CreateWindowA("bstone", "Wing Commander",
                         WS_OVERLAPPEDWINDOW | WS_VISIBLE, CW_USEDEFAULT, CW_USEDEFAULT,
@@ -795,10 +649,8 @@ void host_frame(void)
 {
     static uint64_t last_present;
     keys_due();
-    route_due();
     uint64_t now = pit_now();
     shots_due(now);
-    { void hires_debug_pos(unsigned); hires_debug_pos((unsigned)(now * 1000 / PIT_HZ)); }
     if (g_opt.seconds > 0 && now >= (uint64_t)(g_opt.seconds * PIT_HZ)) dos_exit(0);
     if (rec_video) {
         uint64_t per = (uint64_t)(PIT_HZ / REC_FPS);

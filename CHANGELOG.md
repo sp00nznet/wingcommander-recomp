@@ -18,6 +18,13 @@ versions follow [SemVer](https://semver.org/).
   `tools/wc1_mission1.keys` (`--keys @FILE`). Three more `SUPERTM.DRV`
   entries in `tools/wc1_seeds.txt`.
 
+### Removed
+- What the fork carried and Wing Commander never used: Blake Stone's hi-res
+  renderer (`src/hires.c`, the lifter's renderer and widescreen finders, the
+  pixel tags in `src/vga.c`, `--hires`, `--widescreen`, F10) and its
+  `--route` autopilot, and Corridor 7's compiled-scaler interpreter
+  (`run_generated`). The mouse model stays: the menus need it.
+
 ## [0.1.0] - 2026-11-20
 
 ### Added

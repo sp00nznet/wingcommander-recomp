@@ -9,8 +9,8 @@ From the Mario Is Missing recomp's lifter (itself Corridor 7's and Blake
 Stone's). Both games are Borland C++, medium model, not packed, with Borland
 VROOMM overlays, made resident by pcrecomp tools/drm/vroomm.py. Code the game
 unpacks at run time (its .DRV drivers) comes in as captured blobs, pcrecomp
-tools/lift/codeblob16.py (docs/lifting.md). The Blake Stone renderer hooks
-find nothing and switch off. The pipeline:
+tools/lift/codeblob16.py (docs/lifting.md).
+The pipeline:
 
   1. unpack      pcrecomp tools/drm/unlzexe.py
   2. discover    recursive descent from the entry point, following near and far
@@ -489,278 +489,6 @@ def smc_targets(entries, bodies):
 SMC_WRITERS = {}
 
 
-def _mem(op):
-    """DGROUP offset of a plain `ds:[imm]` operand, else None."""
-    if op is not None and op.type in (OpType.MEM, OpType.MOFFS) and not op.base \
-            and not op.index and op.seg in ('', 'ds'):
-        return op.disp & 0xFFFF
-    return None
-
-
-def _callees(entries, seq, lin):
-    out = []
-    for i in seq.get(lin, []):
-        if i.mnemonic == 'call' and i.op1 is not None:
-            if i.op1.type == OpType.FAR:
-                out.append(i.op1.far_seg * 16 + i.op1.disp)
-            elif i.op1.type == OpType.REL16:
-                out.append(entries[lin] * 16 + (i.op1.disp & 0xFFFF))
-    return out
-
-
-def find_widescreen(entries, seq, ray, hooks):
-    """What the widescreen side passes need (docs/renderer.md, "Widescreen"):
-    WallRefresh (the raycaster's caller) and the player fields it turns into
-    the view, DrawScaleds (ThreeDRefresh's callee that reaches the lit sprite
-    column routine), and from the raycaster midangle and pixelangle[].
-    Returns {} if any piece is missing; widescreen is then off."""
-    w = {}
-    r = seq[ray]
-    for k, i in enumerate(r[:40]):             # mov cx,[midangle] ... add cx,[bx+pixelangle]
-        if i.mnemonic == 'add' and repr(i.op1) == 'cx' and i.op2 is not None \
-                and i.op2.type == OpType.MEM and i.op2.base == 'bx' and not i.op2.index:
-            w['pixelangle'] = i.op2.disp & 0xFFFF
-            for j in reversed(r[:k]):
-                if j.mnemonic == 'mov' and repr(j.op1) == 'cx' and _mem(j.op2) is not None:
-                    w['midangle'] = _mem(j.op2)
-                    break
-            break
-    for i in r:                                 # mov al,[si+tilemap] -- for BSTONE_POS (src/hires.c)
-        if i.mnemonic == 'mov' and repr(i.op1) == 'al' and i.op2 is not None and i.op2.type == OpType.MEM \
-                and i.op2.base in ('si', 'di') and not i.op2.index:
-            w['tilemap'] = i.op2.disp & 0xFFFF
-            break
-    wr = [lin for lin in seq if ray in _callees(entries, seq, lin)]
-    if len(wr) == 1:
-        s = seq[wr[0]]
-        for k, i in enumerate(s[:12]):          # mov bx,[player]; mov ax,[bx+angle]
-            if i.mnemonic == 'mov' and repr(i.op1) == 'bx' and _mem(i.op2) is not None and k + 1 < len(s):
-                j = s[k + 1]
-                if repr(j.op1) == 'ax' and j.op2 is not None and j.op2.type == OpType.MEM and j.op2.base == 'bx':
-                    w['player'], w['p_angle'] = _mem(i.op2), j.op2.disp & 0xFFFF
-                    break
-        # mov cx,[bx+hi]; mov bx,[bx+lo] -- player->x, then player->y
-        xy = [i.op2.disp & 0xFFFF for k, i in enumerate(s)
-              if k and i.mnemonic == 'mov' and repr(i.op1) == 'bx' and i.op2 is not None
-              and i.op2.type == OpType.MEM and i.op2.base == 'bx' and repr(s[k - 1].op1) == 'cx']
-        if len(xy) >= 2:
-            w['p_x'], w['p_y'] = xy[:2]
-        # focallength: the one 32-bit value pushed to both FixedByFrac calls
-        pushed = {}
-        for i in s:
-            if i.mnemonic == 'push' and _mem(i.op1) is not None:
-                pushed[_mem(i.op1)] = pushed.get(_mem(i.op1), 0) + 1
-        twice = [a for a, n in pushed.items() if n >= 2 and pushed.get(a + 2, 0) >= 2]
-        if twice:
-            w['focal'] = min(twice)
-        lit = {lin for lin, h in hooks.items() if isinstance(h, tuple) and h[0] == 'scol' and h[1]}
-
-        def reaches(lin, depth):
-            return lin in lit or (depth > 0 and any(reaches(t, depth - 1) for t in _callees(entries, seq, lin)))
-        td = [lin for lin in seq if wr[0] in _callees(entries, seq, lin)]
-        # the first such callee: DrawScaleds comes before the weapon, which in
-        # Planet Strike is lit too
-        ds = [t for t in _callees(entries, seq, td[0]) if t != wr[0] and reaches(t, 3)] if len(td) == 1 else []
-        if ds:
-            w['f_wall'], w['f_scaleds'] = wr[0], ds[0]
-    need = ('pixelangle', 'midangle', 'player', 'p_angle', 'p_x', 'p_y', 'focal', 'f_wall', 'f_scaleds')
-    missing = [n for n in need if n not in w]
-    if missing:
-        print(f'  widescreen: not found ({", ".join(missing)}), off')
-        return {}
-    hooks[w['f_scaleds']] = 'side'
-    print('  widescreen: ' + ' '.join(f'{n}={w[n]:04X}' for n in need))
-    return w
-
-
-def find_renderer(entries, bodies, smc):
-    """What the hi-res renderer (src/hires.c) needs, read out of this game's
-    own code so no address is written down per version. See docs/renderer.md.
-
-    Returns ({linear: hook}, {name: DGROUP offset}) or ({}, {}) with a
-    reason printed, in which case the build simply has no hi-res mode.
-      hook 'wall'  -- the self-modifying wall post scalers (tag their writes)
-      hook 'plane' -- the floor/ceiling span drawer (tag its writes)
-      hook 'hit'   -- the raycaster's six Hit* routines (capture each column)
-    """
-    seq = {lin: [b[a] for a in sorted(b)] for lin, b in bodies.items()}
-    hooks = {}
-    # The raycaster is the function whose branches are self-modified; the far
-    # calls in it are the Hit* routines, the first of them HitVertWall.
-    ray = [lin for lin, s in seq.items()
-           if any(i.mnemonic.startswith('j') and i.offset in smc for i in s)]
-    if len(ray) != 1:
-        print(f'  renderer: {len(ray)} raycaster candidates, hi-res off')
-        return {}, {}
-    hits = []
-    for i in seq[ray[0]]:
-        if i.mnemonic == 'call' and i.op1 is not None and i.op1.type == OpType.FAR:
-            t = i.op1.far_seg * 16 + i.op1.disp
-            if t in entries and t not in hits:
-                hits.append(t)
-    for t in hits:
-        hooks[t] = 'hit'
-    for lin, s in seq.items():
-        reads_gs = any(o is not None and o.type == OpType.MEM and o.seg == 'gs'
-                       for i in s for o in (i.op1, i.op2))
-        patched_add = any(i.mnemonic == 'add' and repr(i.op1) == 'edx' and i.offset + 3 in smc
-                          for i in s)
-        if reads_gs and patched_add:
-            hooks[lin] = 'wall'
-        if any(i.mnemonic == 'shld' for i in s) and any(
-                i.mnemonic == 'mov' and i.op1 is not None and i.op1.type == OpType.MEM
-                and i.op1.seg == 'es' and i.op1.base == 'bp' and i.op1.index == 'di' for i in s):
-            hooks[lin] = 'plane'
-
-    v = {}
-    hv = seq[hits[0]] if hits else []
-    for k, i in enumerate(hv):
-        m, a = i.mnemonic, _mem(i.op2)
-        if (m == 'mov' and repr(i.op1) == 'ax' and a is not None and k > 0
-                and hv[k - 1].mnemonic == 'mov' and repr(hv[k - 1].op1) == 'dx'
-                and _mem(hv[k - 1].op2) == a + 2):
-            v.setdefault('yint', a)                     # yintercept: dx:ax = [a+2]:[a]
-        if m == 'add' and _mem(i.op1) is not None and k + 1 < len(hv) and hv[k + 1].mnemonic == 'adc':
-            v.setdefault('xint', _mem(i.op1))           # xintercept, low word
-        if (m == 'mov' and repr(i.op1) == 'bx' and a is not None and k + 2 < len(hv)
-                and hv[k + 1].mnemonic == 'shl' and hv[k + 2].mnemonic == 'mov'
-                and hv[k + 2].op1 is not None and hv[k + 2].op1.type == OpType.MEM
-                and hv[k + 2].op1.base == 'bx' and repr(hv[k + 2].op2) == 'ax'):
-            v.setdefault('pixx', a)
-            v.setdefault('wallheight', hv[k + 2].op1.disp & 0xFFFF)
-        if m == 'mov' and _mem(i.op1) is not None and repr(i.op2) == 'ax':
-            v['postseg'] = _mem(i.op1)                  # the last one wins
-        if m == 'mov' and _mem(i.op1) is not None and repr(i.op2) == 'si':
-            v['postoff'] = _mem(i.op1)
-    # ScalePost: the near callee of HitVertWall that programs the Map Mask.
-    cs = entries[hits[0]] if hits else 0
-    for i in hv:
-        if i.mnemonic == 'call' and i.op1 is not None and i.op1.type == OpType.REL16:
-            sp = seq.get(cs * 16 + (i.op1.disp & 0xFFFF), [])
-            if not any(j.mnemonic == 'out' for j in sp):
-                continue
-            loads = [(k, _mem(j.op2)) for k, j in enumerate(sp)
-                     if j.mnemonic == 'mov' and repr(j.op1) == 'ax' and _mem(j.op2) is not None]
-            flag_at = None
-            for k, j in enumerate(sp):
-                # AOG: mov ax,[flag] / and ax,800h.  PS: test word [flag], 800h.
-                if (j.mnemonic == 'test' and _mem(j.op1) is not None and j.op2 is not None
-                        and (j.op2.disp & 0xFFFF) == 0x800):
-                    v['lightflag'], flag_at = _mem(j.op1), k
-                elif (j.mnemonic == 'and' and repr(j.op1) == 'ax' and (j.op2.disp & 0xFFFF) == 0x800
-                        and k > 0 and _mem(sp[k - 1].op2) is not None):
-                    v['lightflag'], flag_at = _mem(sp[k - 1].op2), k
-            after = [a for k, a in loads if flag_at is not None and k > flag_at]
-            if len(after) >= 2:
-                v['normalshade'], v['shademax'] = after[0], after[1]
-            for k, j in enumerate(sp):
-                if (j.mnemonic == 'mov' and repr(j.op1) == 'dx' and _mem(j.op2) is not None
-                        and k + 1 < len(sp) and repr(sp[k + 1].op1) == 'bx' and _mem(sp[k + 1].op2) is not None):
-                    v['ls_seg'], v['ls_off'] = _mem(j.op2), _mem(sp[k + 1].op2)
-            break
-    # The view's centre row: the wall scaler indexes ylookup with it.
-    for lin, kind in hooks.items():
-        if kind != 'wall':
-            continue
-        s = seq[lin]
-        for k, i in enumerate(s):
-            if (i.mnemonic == 'mov' and repr(i.op1) == 'ax' and _mem(i.op2) is not None
-                    and k + 2 < len(s) and s[k + 1].mnemonic == 'shl' and s[k + 2].mnemonic == 'add'
-                    and repr(s[k + 2].op1) == 'di'):
-                v.setdefault('centery', _mem(i.op2))
-    # The floor/ceiling span drawers: what each one writes, and their shared
-    # inputs (DGROUP words loaded in a fixed order, then the texture segment
-    # as an immediate). Planet Strike has four: shaded or not, with or without
-    # the ceiling row.
-    plane_flags = {}
-    for lin, kind in hooks.items():
-        if kind != 'plane':
-            continue
-        s = seq[lin]
-        fl = 0
-        for k, i in enumerate(s):
-            o = i.op1
-            if i.mnemonic == 'mov' and o is not None and o.type == OpType.MEM and o.seg == 'es':
-                if o.base == 'di' and not o.index:
-                    fl |= 1                               # the ceiling row, es:[di]
-                if o.base == 'bp' and o.index == 'di':
-                    fl |= 2                               # the floor row, es:[bp+di]
-            if any(op is not None and op.type == OpType.MEM and op.seg == 'fs' for op in (i.op1, i.op2)):
-                fl |= 4                                   # read through a shading table
-        plane_flags[lin] = fl
-        order = []
-        for k, i in enumerate(s):
-            if i.mnemonic == 'mov' and i.op1 is not None and i.op1.type == OpType.REG16:
-                a = _mem(i.op2)
-                if a is not None:
-                    order.append((repr(i.op1), a))
-                if (repr(i.op1) == 'ax' and i.op2 is not None and i.op2.type == OpType.IMM16
-                        and k + 1 < len(s) and repr(s[k + 1].op1) == 'ds'):
-                    v['pl_texseg'] = (i.op2.disp + LOAD_SEG) & 0xFFFF
-                if (repr(i.op1) == 'ax' and a is not None and k + 1 < len(s) and repr(s[k + 1].op1) == 'fs'):
-                    v['pl_shseg'] = a
-                if repr(i.op1) == 'bx' and i.op2 is not None and i.op2.type == OpType.MEM \
-                        and i.op2.seg == 'ss' and not i.op2.base:
-                    v['pl_shoff'] = i.op2.disp & 0xFFFF
-        names_ = {'bp': ['pl_bp'], 'cx': ['pl_cx'], 'dx': ['pl_dxh', 'pl_dxl'],
-                  'si': ['pl_sih', 'pl_sil'], 'di': ['pl_di']}
-        seen = {}
-        for reg, a in order:
-            if reg in names_ and seen.get(reg, 0) < len(names_[reg]):
-                v.setdefault(names_[reg][seen.get(reg, 0)], a)
-                seen[reg] = seen.get(reg, 0) + 1
-    # Sprites: the masked post scalers (a patched `add ebp, imm32` and fs:
-    # texels), and the per-column routines that call them, which take the
-    # column's height as their first argument and read the column's post
-    # list through a far pointer in DGROUP.
-    sprite_scalers = {}
-    for lin, s in seq.items():
-        if any(i.mnemonic == 'add' and repr(i.op1) == 'ebp' and i.offset + 3 in smc for i in s) and \
-                any(o is not None and o.type == OpType.MEM and o.seg == 'fs' for i in s for o in (i.op1, i.op2)):
-            shaded = any(o is not None and o.type == OpType.MEM and o.seg == 'gs'
-                         for i in s for o in (i.op1, i.op2))
-            sprite_scalers[lin] = shaded
-            hooks[lin] = 'sprite'
-            if shaded:
-                for k, i in enumerate(s):
-                    if repr(i.op1) == 'ax' and _mem(i.op2) is not None and k + 1 < len(s) \
-                            and repr(s[k + 1].op1) == 'gs':
-                        v['sp_shseg'] = _mem(i.op2)
-                    if repr(i.op1) == 'bx' and _mem(i.op2) is not None and i.mnemonic == 'mov':
-                        v.setdefault('sp_shoff', _mem(i.op2))
-    for lin, s in seq.items():
-        called = [i.op1.far_seg * 16 + i.op1.disp for i in s
-                  if i.mnemonic == 'call' and i.op1 is not None and i.op1.type == OpType.FAR]
-        hit = [t for t in called if t in sprite_scalers]
-        if not hit:
-            continue
-        hooks[lin] = ('scol', 1 if sprite_scalers[hit[0]] else 0)
-        for k, i in enumerate(s[:8]):
-            if (i.mnemonic == 'mov' and repr(i.op1) == 'ax' and _mem(i.op2) is not None and k + 1 < len(s)
-                    and repr(s[k + 1].op1) == 'dx' and _mem(s[k + 1].op2) is not None):
-                v.setdefault('sp_cmdseg', _mem(i.op2))
-                v.setdefault('sp_cmdoff', _mem(s[k + 1].op2))
-    v.setdefault('sp_shseg', 0)
-    v.setdefault('sp_shoff', 0)
-    v.update(find_widescreen(entries, seq, ray[0], hooks))
-    v.setdefault('pl_shseg', 0)
-    v.setdefault('pl_shoff', 0)
-    for lin, fl in plane_flags.items():
-        hooks[lin] = ('plane', fl)
-
-    need = ('yint', 'xint', 'pixx', 'wallheight', 'postseg', 'postoff', 'lightflag',
-            'normalshade', 'shademax', 'ls_seg', 'ls_off', 'centery',
-            'pl_bp', 'pl_cx', 'pl_dxh', 'pl_dxl', 'pl_sih', 'pl_sil', 'pl_di', 'pl_texseg')
-    missing = [n for n in need if n not in v]
-    kinds = sorted(h if isinstance(h, str) else h[0] for h in hooks.values())
-    if missing or 'plane' not in kinds or 'wall' not in kinds or kinds.count('hit') != 6:
-        print(f'  renderer: not found ({", ".join(missing) or kinds}), hi-res off')
-        return {}, {}
-    print(f'  renderer: {kinds.count("wall")} wall scalers, {kinds.count("plane")} span drawers, 6 hit routines; '
-          + ' '.join(f'{n}={v[n]:04X}' for n in need))
-    return hooks, v
-
-
 def find_frame(entries, bodies):
     """The space-flight loop's per-frame call: `call near T / cmp ax,0FFFFh /
     jne / mov word [00AEh],5` (WC.EXE 03BE:20E3). Wing Commander moves every
@@ -864,7 +592,7 @@ def main():
             if op in (b'\x83', b'\x6b', b'\x6a') and at in lifter.smc_imm:
                 lifter.smc_imm.discard(at)
                 print(f'  smc: imm8 at {at:05X} overlaps a cs: write ({SMC_WRITERS.get(at, ("?",))[-1]}); kept constant')
-    hooks, hv = find_renderer(entries, bodies, lifter.smc_imm)
+    hooks = {}
     frame = find_frame(entries, bodies)
     if frame in entries:
         hooks[frame] = 'frame'
@@ -908,22 +636,6 @@ def main():
                 # Hooks wrap the original, which runs unchanged.
                 if hook == 'frame':
                     f.write(f'void {names[lin]}(CPU *cpu) {{ wc_frame(cpu); {names[lin]}_body(cpu); }}\n\n')
-                elif hook == 'hit':
-                    f.write(f'void {names[lin]}(CPU *cpu) {{ {names[lin]}_body(cpu); hires_hit(cpu); }}\n\n')
-                elif hook == 'wall':
-                    f.write(f'void {names[lin]}(CPU *cpu) {{ int _t = g_draw_tag; g_draw_tag = DRAW_WALL; '
-                            f'{names[lin]}_body(cpu); g_draw_tag = _t; }}\n\n')
-                elif hook == 'side':                      # DrawScaleds, then the widescreen side passes
-                    f.write(f'void {names[lin]}(CPU *cpu) {{ {names[lin]}_body(cpu); hires_side(cpu); }}\n\n')
-                elif hook == 'sprite':
-                    f.write(f'void {names[lin]}(CPU *cpu) {{ int _t = g_draw_tag; g_draw_tag = DRAW_SPRITE; '
-                            f'{names[lin]}_body(cpu); g_draw_tag = _t; }}\n\n')
-                elif hook and hook[0] == 'scol':          # ('scol', shaded)
-                    f.write(f'void {names[lin]}(CPU *cpu) {{ hires_sprite_col(cpu, {hook[1]}); '
-                            f'{names[lin]}_body(cpu); }}\n\n')
-                elif hook:                                # ('plane', what it draws)
-                    f.write(f'void {names[lin]}(CPU *cpu) {{ int _t = g_draw_tag; g_draw_tag = DRAW_PLANE; '
-                            f'hires_plane(cpu, {hook[1]}); {names[lin]}_body(cpu); g_draw_tag = _t; }}\n\n')
 
     # A far call lift16 could not resolve names a function that does not
     # exist (in practice: bytes decoded past a call that never returns).
@@ -970,19 +682,6 @@ def main():
         f.write(f'const char g_game_id[] = "{game}";\n')
         f.write(f'const unsigned g_func_count = {len(order)};\n')
         f.write(codeblob16.c_tables(blobs))
-        hn = ('yint', 'xint', 'pixx', 'wallheight', 'postseg', 'postoff', 'lightflag',
-              'normalshade', 'shademax', 'ls_seg', 'ls_off', 'centery',
-              'pl_bp', 'pl_cx', 'pl_dxh', 'pl_dxl', 'pl_sih', 'pl_sil', 'pl_di', 'pl_texseg',
-              'pl_shseg', 'pl_shoff', 'sp_cmdseg', 'sp_cmdoff', 'sp_shseg', 'sp_shoff',
-              'pixelangle', 'midangle', 'player', 'p_angle', 'p_x', 'p_y', 'focal', 'tilemap')
-        ws = 'f_wall' in hv
-        f.write('const HiresVars g_hires = {' + ('1, ' if hv else '0, ')
-                + ', '.join(f'0x{hv.get(n, 0):04X}' for n in hn) + f', {int(ws)}}};\n')
-        # The side passes call WallRefresh and DrawScaleds as the game does:
-        # a far call whose 0xFFFF return address makes its retf come back here.
-        f.write('void hires_side_call(CPU *cpu, int which) {'
-                + (f' push16(cpu, 0); push16(cpu, 0xFFFF); if (which) {names[hv["f_scaleds"]]}(cpu);'
-                   f' else {names[hv["f_wall"]]}(cpu);' if ws else ' (void)cpu; (void)which;') + ' }\n')
         f.write('const RecompFunc g_funcs[] = {\n')
         for lin in order:
             f.write(f'  {{0x{lin:05X}, {names[lin]}}},\n')
@@ -1002,7 +701,7 @@ def main():
         f.write('};' + NL)
     json.dump({'game': game, 'dgroup': im.dgroup, 'functions': len(order),
                'codesegs': sorted(codesegs), 'unhandled': unhandled,
-               'renderer': bool(hv), 'widescreen': 'f_wall' in hv},
+               },
               open(os.path.join(work, 'lift.json'), 'w'), indent=1)
     if unhandled:
         print(f'  unhandled instruction forms: {sum(unhandled.values())} '

@@ -35,7 +35,6 @@
 
 CPU g_cpu;
 int g_recomp_tick_budget = 1;
-int g_tick_hold;                         /* no interrupts, no time: a widescreen side pass */
 
 /* ---- host clock ------------------------------------------------------------ */
 
@@ -273,71 +272,11 @@ void dispatch_near(CPU *cpu, uint16_t cs, uint16_t off)
     if (fn) fn(cpu); else { miss("call near", cs, off); cpu->sp += 2; }
 }
 
-/* Code the game writes at run time. Like Wolf3D, Corridor 7 builds one
- * "compiled scaler" per column height in its heap and far-calls into it; each
- * texel is
- *     mov al,[si+d] / cmp al,FFh / je skip / call shade / mov es:[di+d],al
- * (FFh is transparent), and `shade` is a short lighting routine at the end of
- * the block. None of it exists in the executable, so it is interpreted here
- * from guest memory as it stands at the call. Only the forms the generator
- * emits are accepted; anything else returns -1 and is reported as a miss.
- * ponytail: a dozen-opcode interpreter, from wolfdlss's; grow it per form. */
-extern const unsigned g_image_len;
-static void zf8(CPU *cpu, uint8_t r)  { if (r) cpu->flags &= ~FLAG_ZF; else cpu->flags |= FLAG_ZF; }
-static int run_generated(CPU *cpu, uint16_t cs, uint16_t ip)
-{
-    uint16_t ret[8]; int depth = 0;
-    for (unsigned n = 0; n < 65536; n++) {
-        const uint8_t *b = &cpu->mem[(((uint32_t)cs << 4) + ip) & 0xFFFFF];
-        int16_t d16 = (int16_t)(b[2] | b[3] << 8);
-        switch (b[0]) {
-        case 0xCB: cpu->sp += 4; return 0;                                    /* retf */
-        case 0xC3: if (!depth) return -1; ip = ret[--depth]; continue;        /* ret (from shade) */
-        case 0xE8:                                                            /* call shade */
-            if (depth == 8) return -1;
-            ret[depth++] = (uint16_t)(ip + 3); ip = (uint16_t)(ip + 3 + (int16_t)(b[1] | b[2] << 8)); continue;
-        case 0x3C: zf8(cpu, (uint8_t)(cpu->al - b[1])); ip += 2; continue;   /* cmp al,ib */
-        case 0x74: ip = (uint16_t)(ip + 2 + ((cpu->flags & FLAG_ZF) ? (int8_t)b[1] : 0)); continue; /* je */
-        case 0x8A:
-            if (b[1] == 0x04 || b[1] == 0x44 || b[1] == 0x84) {               /* mov al,[si+d] */
-                int16_t d = b[1] == 0x04 ? 0 : b[1] == 0x44 ? (int8_t)b[2] : d16;
-                cpu->al = mem_read8(cpu, cpu->ds, (uint16_t)(cpu->si + d));
-                ip += b[1] == 0x04 ? 2 : b[1] == 0x44 ? 3 : 4; continue;
-            }
-            return -1;
-        case 0x26:
-            if (b[1] == 0x88 && (b[2] == 0x05 || b[2] == 0x45 || b[2] == 0x85)) { /* mov es:[di+d],al */
-                int16_t d = b[2] == 0x05 ? 0 : b[2] == 0x45 ? (int8_t)b[3] : (int16_t)(b[3] | b[4] << 8);
-                mem_write8(cpu, cpu->es, (uint16_t)(cpu->di + d), cpu->al);
-                ip += b[2] == 0x05 ? 3 : b[2] == 0x45 ? 4 : 5; continue;
-            }
-            return -1;
-        case 0x36: {                                                          /* ss:[bx+d16] forms */
-            uint16_t d = (uint16_t)(b[3] | b[4] << 8);
-            if (b[1] == 0x22 && b[2] == 0x8F) {                               /* and cl,ss:[bx+d] */
-                cpu->cl &= mem_read8(cpu, cpu->ss, (uint16_t)(cpu->bx + d)); zf8(cpu, cpu->cl);
-            } else if (b[1] == 0x8A && b[2] == 0x9F) {                        /* mov bl,ss:[bx+d] */
-                cpu->bl = mem_read8(cpu, cpu->ss, (uint16_t)(cpu->bx + d));
-            } else return -1;
-            ip += 5; continue;
-        }
-        case 0x89: if (b[1] == 0xC3) { cpu->bx = cpu->ax; ip += 2; continue; } return -1;          /* mov bx,ax */
-        case 0x28: if (b[1] == 0xC8) { cpu->al -= cpu->cl; zf8(cpu, cpu->al); ip += 2; continue; } return -1; /* sub al,cl */
-        case 0x88: if (b[1] == 0xE9) { cpu->cl = cpu->ch; ip += 2; continue; } return -1;          /* mov cl,ch */
-        case 0x29: if (b[1] == 0xC3) { cpu->bx -= cpu->ax; ip += 2; continue; } return -1;         /* sub bx,ax */
-        case 0x20: if (b[1] == 0xF8) { cpu->al &= cpu->bh; zf8(cpu, cpu->al); ip += 2; continue; } return -1; /* and al,bh */
-        default: return -1;
-        }
-    }
-    return -1;
-}
-
 void dispatch_far(CPU *cpu, uint16_t seg, uint16_t off)
 {
     if (seg == bios_stub_seg()) { stub_iret(cpu, off); return; }
     void (*fn)(CPU *) = lookup(seg, off);
     if (fn) { fn(cpu); return; }
-    if (((int32_t)seg - g_load_seg) * 16 + off >= (int32_t)g_image_len && run_generated(cpu, seg, off) == 0) return;
     /* Borland's int86() with a variable vector writes `int nn / retf` into
      * data and far-calls it. Run that stub here instead of lifting it. */
     const uint8_t *p = &cpu->mem[((uint32_t)seg * 16 + off) & 0xFFFFF];
@@ -440,7 +379,7 @@ void recomp_tick(CPU *cpu)
 {
     static int busy;
     g_recomp_tick_budget = 2000;
-    if (busy || g_tick_hold) return;
+    if (busy) return;
     busy = 1;
     polls++;
     virt_us += POLL_US;
@@ -498,7 +437,7 @@ void wc_frame(CPU *cpu)
           FILE *f = fopen(p, "wb"); if (f) { fwrite(cpu->mem, 1, 0x100000, f); fclose(f); }
           trace("[frame] %lu at %.3f s\n", frames, emu_us() / 1e6);
       } }
-    if (g_opt.fps <= 0 || g_tick_hold) return;
+    if (g_opt.fps <= 0) return;
     uint64_t period = (uint64_t)(1e6 / g_opt.fps);
     uint64_t now = emu_us();
     if (now - last > 4 * period) last = now - period;   /* first frame, or back from a menu */

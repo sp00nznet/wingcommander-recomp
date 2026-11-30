@@ -16,10 +16,6 @@
  *   --mute            silence
  *   --scale N         window size, multiples of 320x240 (default 3)
  *   --fullscreen      start fullscreen (Alt+Enter toggles)
- *   --hires N         hi-res 3D view at N x 320x200 (default 4 in a window, 0 headless; F10 toggles)
- *   --widescreen A    hi-res view widened to aspect A: 16:9, 21:9 or off (default 16:9
- *                     in a window, off headless; F10 cycles it, original, 4:3)
- *   --route "MS;go X,Y;use;..."  steer the player along waypoints (tests; see host.c)
  *   --display MODE    sharp (4:3, default), pixel (whole multiples) or crt (F11 cycles)
  *   --trace           log DOS calls to stderr
  *   --shot FILE.bmp   write the last frame at exit
@@ -64,7 +60,6 @@ int main(int argc, char **argv)
 {
     static char data[512], save[512], tail[256];
     const char *shot = NULL;
-    int hires_set = 0;
     int fps_set = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
@@ -84,9 +79,6 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "--realtime")) g_opt.realtime = 1;
         else if (!strcmp(a, "--fps") && v) { g_opt.fps = atof(v); fps_set = 1; i++; }
         else if (!strcmp(a, "--display") && v) { g_opt.display = v; i++; }
-        else if (!strcmp(a, "--hires") && v) { g_opt.hires = atoi(v); hires_set = 1; i++; }
-        else if (!strcmp(a, "--widescreen") && v) { g_opt.wide = v; i++; }
-        else if (!strcmp(a, "--route") && v) { g_opt.route = v; i++; }
         else if (!strcmp(a, "--shot") && v) { shot = v; i++; }
         else if (!strcmp(a, "--")) {
             for (i++; i < argc; i++) {
@@ -98,7 +90,6 @@ int main(int argc, char **argv)
     if (!g_opt.datadir) { snprintf(data, sizeof data, "original/%s", g_game_id); g_opt.datadir = data; }
     if (!g_opt.savedir) { snprintf(save, sizeof save, "saves/%s", g_game_id); g_opt.savedir = save; }
     g_opt.args = tail;
-    if (!hires_set) g_opt.hires = -1;
     if (!fps_set) g_opt.fps = FLIGHT_FPS;
     mkdirs(g_opt.savedir);
 
@@ -118,7 +109,6 @@ int main(int argc, char **argv)
     }
     machine_report();
     if (g_opt.trace) {                  /* text screen at exit: where a Quit() message lands */
-        void hires_report(void); hires_report();
         for (int r = 0; r < 25; r++) {
             char line[81]; int n = 0;
             for (int x = 0; x < 80; x++) { uint8_t ch = g_cpu.mem[0xB8000 + (r * 80 + x) * 2]; line[n++] = ch >= 32 && ch < 127 ? ch : ' '; }

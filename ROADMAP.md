@@ -24,7 +24,3 @@
   pointer runs) live in this lifter; move them beside `codeblob16.py` once a
   second game needs them.
 
-## Leftovers from the fork
-- `src/hires.c` and the lifter's renderer hooks are Blake Stone's; they find
-  nothing here and are off. `run_generated()` is Corridor 7's scaler
-  interpreter; nothing here reaches it. The mouse model is Mario Is Missing's.

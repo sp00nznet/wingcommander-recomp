@@ -23,7 +23,6 @@
 #endif
 
 static uint8_t vram[0x40000];
-static uint8_t owner[0x40000];       /* DRAW_* tag of the last write to each pixel */
 static uint8_t latch[4];
 static uint8_t seq[8], gc[16], crtc[32], attr[32];
 static uint8_t seq_i, gc_i, crtc_i, attr_i, attr_flip;
@@ -31,22 +30,6 @@ static uint8_t dac[256][3], dac_wi, dac_ri, dac_wc, dac_rc, dac_mask = 0xFF;
 static int mode = 3;                 /* BIOS mode: 3 text, 0x13 graphics */
 static int chain4 = 0;
 static uint8_t misc_out = 0x63;
-
-/* While held (the hi-res widescreen side passes, src/hires.c) video memory
- * takes no writes and the registers the pass programs are put back after. */
-static int held;
-static uint8_t held_regs[8 + 16 + 4 + 2];
-void vga_hold(int on)
-{
-    if (on) {
-        memcpy(held_regs, seq, 8); memcpy(held_regs + 8, gc, 16); memcpy(held_regs + 24, latch, 4);
-        held_regs[28] = seq_i; held_regs[29] = gc_i;
-    } else {
-        memcpy(seq, held_regs, 8); memcpy(gc, held_regs + 8, 16); memcpy(latch, held_regs + 24, 4);
-        seq_i = held_regs[28]; gc_i = held_regs[29];
-    }
-    held = on;
-}
 
 uint8_t *vga_text_mem(void) { return g_cpu.mem + 0xB8000; }
 
@@ -108,18 +91,10 @@ int recomp_mem_write8(CPU *cpu, uint32_t a, uint8_t v)
     { void vgaprof_note(void *ra); vgaprof_note(_ReturnAddress()); }
 #endif
     (void)cpu;
-    if (held) return 1;                          /* a widescreen side pass: draws nothing */
     uint32_t off = a - 0xA0000u;
-    if (chain4) { vram[off] = v; owner[off] = (uint8_t)g_draw_tag; return 1; }
+    if (chain4) { vram[off] = v; return 1; }
     uint8_t mask = seq[2] & 0x0F;
     uint8_t *p = &vram[off * 4];
-    {   /* who wrote each pixel, for the hi-res compositor (src/hires.c) */
-        uint8_t *o = &owner[off * 4], t = (uint8_t)g_draw_tag;
-        if (mask & 1) o[0] = t;
-        if (mask & 2) o[1] = t;
-        if (mask & 4) o[2] = t;
-        if (mask & 8) o[3] = t;
-    }
     int wmode = gc[5] & 3;
     if (wmode == 0 && !(gc[1] & 0x0F) && !(gc[3]) && gc[8] == 0xFF) {
         if (mask & 1) p[0] = v;
@@ -225,9 +200,6 @@ int vga_port_out(uint16_t port, uint8_t v)
     case 0x3D4: crtc_i = v; return 1;
     case 0x3D5:
         crtc[crtc_i & 31] = v;
-        /* a page flip; the engine writes only the high byte (its pages are
-         * 256-byte aligned), so either register counts */
-        if ((crtc_i & 31) == 0x0C || (crtc_i & 31) == 0x0D) hires_flip();
         return 1;
     }
     return 0;
@@ -297,7 +269,6 @@ void vga_start(void) { t0_us = emu_us(); }
 /* ---- for the hi-res compositor ---------------------------------------- */
 
 const uint8_t *vga_vram(void) { return vram; }
-const uint8_t *vga_owner(void) { return owner; }
 int vga_unchained(void) { return mode == 0x13 && !chain4; }
 unsigned vga_scan_start(void) { return ((unsigned)crtc[0x0C] << 8) | crtc[0x0D]; }
 unsigned vga_row_bytes(void) { return crtc[0x13] ? crtc[0x13] * 2u : 80u; }
