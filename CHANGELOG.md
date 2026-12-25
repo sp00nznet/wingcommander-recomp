@@ -6,6 +6,9 @@ versions follow [SemVer](https://semver.org/).
 ## [Unreleased]
 
 ### Fixed
+- AdLib music dropped notes: a note the driver ended and began again in one timer
+  interrupt reached the emulated chip as one held note, which died away. From
+  the intro to the first briefing, 68 of 734 were lost; now none are.
 - Space flight ran about 40 times too fast (the range to Nav 1 grew 8,000 km a
   second at 200 kps). The game moves every ship one fixed step per frame and
   the lifted code drew 613 frames a second; the lifter now wraps the flight
